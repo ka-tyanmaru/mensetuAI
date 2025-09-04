@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>リアルタイム表情分析AI デモ（スマホ最適化版）</title>
+  <style>
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      font-family: sans-serif;
+      margin: 0;
+      background: #f0f0f0;
+    }
+    h1 {
+      margin: 20px 0 10px;
+      text-align: center;
+    }
+    video, canvas {
+      border: 2px solid #444;
+      border-radius: 10px;
+      margin-top: 10px;
+      width: 90%;  /* スマホ画面に合わせる */
+      max-width: 480px;
+      height: auto;
+    }
+    #expression {
+      font-size: 1.2em;
+      margin-top: 10px;
+      padding: 8px 16px;
+      background: white;
+      border-radius: 10px;
+      box-shadow: 0px 0px 5px gray;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <h1>リアルタイム表情分析AI デモ（スマホ最適化版）</h1>
+  <video id="video" autoplay muted playsinline></video>
+  <canvas id="overlay"></canvas>
+  <div id="expression">準備中…</div>
+
+  <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+
+  <script>
+    const video = document.getElementById("video");
+    const overlay = document.getElementById("overlay");
+    const context = overlay.getContext("2d");
+    const expressionDiv = document.getElementById("expression");
+
+    async function startVideo() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: 320, height: 240, facingMode: "user" },
+        });
+        video.srcObject = stream;
+        console.log("カメラ起動成功");
+      } catch (err) {
+        console.error("カメラにアクセスできません:", err);
+        expressionDiv.innerText = "カメラアクセスエラー";
+      }
+    }
+
+    async function loadModels() {
+      const MODEL_URL = 'https://justadudewhohacks.github.io/face-api.js/models';
+      await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+      await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
+      await faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL);
+      console.log("モデル読み込み完了");
+    }
+
+    function startDetection() {
+      const displaySize = { width: video.videoWidth, height: video.videoHeight };
+      overlay.width = displaySize.width;
+      overlay.height = displaySize.height;
+      faceapi.matchDimensions(overlay, displaySize);
+
+      setInterval(async () => {
+        const detections = await faceapi
+          .detectAllFaces(video, new faceapi.TinyFaceDetectorOptions())
+          .withFaceLandmarks()
+          .withFaceExpressions();
+
+        context.clearRect(0, 0, overlay.width, overlay.height);
+
+        if (detections.length > 0) {
+          const resizedDetections = faceapi.resizeResults(detections, displaySize);
+          faceapi.draw.drawDetections(overlay, resizedDetections);
+          faceapi.draw.drawFaceLandmarks(overlay, resizedDetections);
+
+          const expr = detections[0].expressions;
+          const sorted = Object.entries(expr).sort((a, b) => b[1] - a[1]);
+          const [bestExpression, score] = sorted[0];
+          expressionDiv.innerText = `判定: ${bestExpression} （信頼度 ${(score*100).toFixed(1)}%）`;
+        } else {
+          expressionDiv.innerText = "顔が検出されませんでした";
+        }
+      }, 500); // 500msごとに解析
+    }
+
+    window.onload = async () => {
+      expressionDiv.innerText = "モデル読み込み中…";
+      await loadModels();
+      expressionDiv.innerText = "カメラ起動中…";
+      await startVideo();
+      startDetection();
+    };
+  </script>
+</body>
+</html>
